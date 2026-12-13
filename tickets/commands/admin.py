@@ -1573,10 +1573,9 @@ class AdminCommands(MixinMeta):
         """Cleanup tickets that no longer exist"""
         async with ctx.typing():
             conf = self.db.get_conf(ctx.guild)
-            pruned = await prune_invalid_tickets(ctx.guild, conf, ctx)
-            if not pruned:
-                return
-            await self.save()
+            if await prune_invalid_tickets(ctx.guild, conf, ctx):
+                await self.save()
+            # Always refresh the overview so it can't show stale tickets
             new_id = await update_active_overview(ctx.guild, conf)
             if new_id:
                 conf.overview_msg = new_id
