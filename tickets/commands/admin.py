@@ -1551,17 +1551,23 @@ class AdminCommands(MixinMeta):
         else:
             await ctx.send(_("Overview channel has been set to {}").format(channel.mention))
             conf.overview_channel = channel.id
-            new_id = await update_active_overview(ctx.guild, conf, self)
+            new_id = await update_active_overview(ctx.guild, conf)
             if new_id:
                 conf.overview_msg = new_id
         await self.save()
 
+    async def _refresh_overview(self, guild: discord.Guild, conf) -> None:
+        new_id = await update_active_overview(guild, conf)
+        if new_id:
+            conf.overview_msg = new_id
+        await self.save()
+
     @tickets.command()
     async def overviewmention(self, ctx: commands.Context):
-        """Toggle whether channels are mentioned in the active ticket overview"""
+        """Toggle whether channels are mentioned (clickable links) in the active ticket overview"""
         conf = self.db.get_conf(ctx.guild)
         conf.overview_mention = not conf.overview_mention
-        await self.save()
+        await self._refresh_overview(ctx.guild, conf)
         if not conf.overview_mention:
             txt = _("Ticket channels will no longer be mentioned in the active ticket channel")
         else:
@@ -1569,8 +1575,26 @@ class AdminCommands(MixinMeta):
         await ctx.send(txt)
 
     @tickets.command()
+    async def overviewexclude(self, ctx: commands.Context, panel_name: str):
+        """Toggle hiding a panel's tickets from the active ticket overview"""
+        panel_name = panel_name.lower()
+        conf = self.db.get_conf(ctx.guild)
+        if panel_name not in conf.panels:
+            return await ctx.send(_("Panel does not exist!"))
+        if panel_name in conf.overview_excluded_panels:
+            conf.overview_excluded_panels.remove(panel_name)
+            txt = _("Tickets from the **{}** panel will now be shown in the overview").format(panel_name)
+        else:
+            conf.overview_excluded_panels.append(panel_name)
+            txt = _("Tickets from the **{}** panel will no longer be shown in the overview").format(panel_name)
+        await self._refresh_overview(ctx.guild, conf)
+        await ctx.send(txt)
+
+    @tickets.command()
     async def cleanup(self, ctx: commands.Context):
         """Cleanup tickets that no longer exist"""
+        if not self.initialized:
+            return await ctx.send(_("Tickets is still loading, try again in a moment."))
         async with ctx.typing():
             conf = self.db.get_conf(ctx.guild)
             if await prune_invalid_tickets(ctx.guild, conf, ctx):
